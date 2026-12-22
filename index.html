@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Minhas Anotações</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      max-width: 900px;
+      margin: 2rem auto;
+      padding: 0 1rem;
+      background: #fafafa;
+      color: #1f2937;
+    }
+    h1 { margin-top: 0; }
+    .toolbar {
+      display: flex;
+      gap: .5rem;
+      flex-wrap: wrap;
+      margin-bottom: 1rem;
+      align-items: center;
+    }
+    input, select, textarea, button {
+      font: inherit;
+      padding: .55rem .7rem;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      background: #fff;
+      color: inherit;
+    }
+    button, .btn-label {
+      cursor: pointer;
+      background: #f1f5f9;
+    }
+    button:hover, .btn-label:hover {
+      background: #e2e8f0;
+    }
+    textarea {
+      width: 100%;
+      min-height: 110px;
+      box-sizing: border-box;
+      margin-top: .25rem;
+    }
+    .card {
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: .9rem;
+      margin-bottom: .75rem;
+      background: #fff;
+    }
+    .meta {
+      color: #000080;
+      font-size: .85rem;
+      display: flex;
+      justify-content: space-between;
+      gap: .5rem;
+      flex-wrap: wrap;
+    }
+    pre {
+      white-space: pre-wrap;
+      word-break: break-word;
+      margin: .6rem 0 0;
+      font-family: inherit;
+    }
+    .erro {
+      color: #991b1b;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      padding: .65rem .8rem;
+      border-radius: 6px;
+      margin-bottom: 1rem;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <h1>Equipes e Grupos</h1>
+  <div id="erro" class="erro"></div>
+
+  <form id="form" class="card">
+    <div class="toolbar" style="margin-bottom: .5rem;">
+      <input id="titulo" placeholder="Título" required style="flex: 2; min-width: 180px;" />
+      <input id="tag" placeholder="Tag (ex: trabalho)" style="flex: 1; min-width: 140px;" />
+      <button type="submit">Salvar nota</button>
+    </div>
+    <textarea id="corpo" placeholder="Cole aqui o texto já exportado/convertido..." required></textarea>
+  </form>
+
+  <div class="toolbar">
+    <input id="busca" placeholder="Buscar por título, tag ou texto..." style="flex: 1; min-width: 200px;" />
+    <select id="ordem" aria-label="Ordenar notas">
+      <option value="data_desc">Mais recentes</option>
+      <option value="data_asc">Mais antigas</option>
+      <option value="titulo_asc">Título (A–Z)</option>
+      <option value="titulo_desc">Título (Z–A)</option>
+    </select>
+    <button id="exportar" type="button">Exportar JSON</button>
+    <label class="btn-label" style="padding: .55rem .7rem; border: 1px solid #cbd5e1; border-radius: 6px;">
+      Importar JSON
+      <input id="importar" type="file" accept="application/json,.json" hidden />
+    </label>
+  </div>
+
+  <div id="lista"></div>
+
+  <script>
+    const KEY = "notas_ordenadas_v1";
+    const elLista = document.getElementById("lista");
+    const elBusca = document.getElementById("busca");
+    const elOrdem = document.getElementById("ordem");
+    const elErro = document.getElementById("erro");
+
+    function mostrarErro(msg) {
+      elErro.textContent = msg;
+      elErro.style.display = msg ? "block" : "none";
+    }
+
+    function criarId() {
+      if (window.crypto && typeof window.crypto.randomUUID === "function") {
+        return window.crypto.randomUUID();
+      }
+      return String(Date.now()) + "-" + Math.random().toString(16).slice(2);
+    }
+
+    function load() {
+      try {
+        const raw = localStorage.getItem(KEY);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (err) {
+        mostrarErro("Não foi possível ler as notas salvas no navegador: " + err.message);
+        return [];
+      }
+    }
+
+    function save(items) {
+      try {
+        localStorage.setItem(KEY, JSON.stringify(items));
+        mostrarErro("");
+      } catch (err) {
+        mostrarErro("Não foi possível salvar no navegador: " + err.message);
+      }
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+      }[c]));
+    }
+
+    function render() {
+      const q = elBusca.value.trim().toLowerCase();
+      const items = load()
+        .filter((n) =>
+          !q ||
+          String(n.titulo || "").toLowerCase().includes(q) ||
+          String(n.corpo || "").toLowerCase().includes(q) ||
+          String(n.tag || "").toLowerCase().includes(q)
+        )
+        .sort((a, b) => {
+          const mode = elOrdem.value;
+          if (mode === "data_asc") return (a.criadoEm || 0) - (b.criadoEm || 0);
+          if (mode === "data_desc") return (b.criadoEm || 0) - (a.criadoEm || 0);
+          if (mode === "titulo_asc") return String(a.titulo || "").localeCompare(String(b.titulo || ""), "pt-BR");
+          if (mode === "titulo_desc") return String(b.titulo || "").localeCompare(String(a.titulo || ""), "pt-BR");
+          return 0;
+        });
+
+      elLista.innerHTML = items.map((n) => `
+        <article class="card">
+          <div class="meta">
+            <strong>${escapeHtml(n.titulo || "Sem título")}</strong>
+            <span>${n.tag ? "#" + escapeHtml(n.tag) + " · " : ""}${new Date(n.criadoEm || Date.now()).toLocaleString("pt-BR")}</span>
+          </div>
+          <pre>${escapeHtml(n.corpo || "")}</pre>
+          <div style="margin-top:.6rem">
+            <button type="button" onclick="remover('${escapeHtml(n.id)}')">Excluir</button>
+          </div>
+        </article>
+      `).join("") || "<p>Nenhuma nota encontrada.</p>";
+    }
+
+    window.remover = (id) => {
+      save(load().filter((n) => n.id !== id));
+      render();
+    };
+
+    document.getElementById("form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const titulo = document.getElementById("titulo").value.trim();
+      const tag = document.getElementById("tag").value.trim();
+      const corpo = document.getElementById("corpo").value;
+      if (!titulo || !corpo.trim()) return;
+
+      const items = load();
+      items.push({
+        id: criarId(),
+        titulo,
+        tag,
+        corpo,
+        criadoEm: Date.now()
+      });
+      save(items);
+      e.target.reset();
+      render();
+    });
+
+    document.getElementById("exportar").addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify(load(), null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "anotacoes.json";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+
+    document.getElementById("importar").addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const data = JSON.parse(await file.text());
+        if (!Array.isArray(data)) throw new Error("O arquivo JSON precisa conter uma lista de notas.");
+        save(data);
+        render();
+      } catch (err) {
+        mostrarErro("Falha ao importar JSON: " + err.message);
+      } finally {
+        e.target.value = "";
+      }
+    });
+
+    elBusca.addEventListener("input", render);
+    elOrdem.addEventListener("change", render);
+    render();
+  </script>
+</body>
+</html>
